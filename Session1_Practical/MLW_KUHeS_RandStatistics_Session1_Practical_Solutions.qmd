@@ -1,0 +1,252 @@
+---
+title: "MLW / KUHeS Statistics and R short course"
+subtitle: "Session 1 - Practical (solutions)"
+author: "Marc Henrion, Evaristar Kudowa, Vester Gunsaru"
+date: "8 October 2024"
+format:
+  pdf:
+    fig-width: 16
+    fig-height: 9
+toc: false
+---
+
+```{r setup}
+#| include: false
+#| echo: false
+
+require(tidyverse)
+require(knitr)
+require(gridExtra)
+require(kableExtra)
+```
+
+
+# Session 1 - Practical (Solutions)
+
+Go to the course website on GitHub:
+
+[https://github.com/mlw-stats/R_And_Statistics_Training_Autumn2024/Session1](https://github.com/mlw-stats/R_And_Statistics_Training_Autumn2024/Session1)
+
+From here, download the following files:
+
+    btTBreg.csv
+    btTBregHospitals.csv
+    btTBreg_info.txt
+
+1. Load the `btTBreg.csv` data table into R.
+
+```{r}
+btDat<-read.csv("dataAndSupportDocs/btTBreg.csv")
+
+head(btDat) # have a look at the data
+dim(btDat) # check dimesnions of data table
+```
+
+2. The variables `cd41`, `cd42` and `cd41.sk`, `cd42.sk` measure the same variables (`cd4` and `cd4.sk` respectively) in the same individuals at two different time point. This means the data are in wide format. Reformat to long format.
+
+They key difficulty here is that you have 2 variables (at 2 times points). In the example from lectures we only had 1 variable (at 3 different conditions). One approach is to do each variable separately, then combine the resulting data frames:
+
+```{r}
+btDatLong.cd4<-btDat %>%
+  pivot_longer(names_to="time", values_to="cd4", cols=c(cd41, cd42)) %>%
+  select(id,age,sex,hiv,bmi,ses,hosp,time,cd4)
+
+btDatLong.cd4sk<-btDat%>%
+  pivot_longer(names_to="time", values_to="cd4.sk", cols=c(cd41.sk, cd42.sk)) %>%
+  select(id,age,sex,hiv,bmi,ses,hosp,time,cd4.sk)
+
+btDatLong<-data.frame(btDatLong.cd4,cd4.sk=btDatLong.cd4sk$cd4.sk)
+
+rm(btDatLong.cd4,btDatLong.cd4sk)
+
+btDatLong$time<-factor(
+  case_when(
+    btDatLong$time=="cd41"~"entry",
+    btDatLong$time=="cd42"~"exit",
+    TRUE~NA_character_)
+  ) # rename the levels of the time variable
+
+head(btDatLong) # have a look at the data
+dim(btDatLong) # check dimensions
+```
+
+This can be done a bit more directly, by using regular expression (character expressions that match flexibly to names) and a combination of pivot_longer() and pivot_wider():
+
+```{r}
+btDatLong<-btDat %>% 
+  pivot_longer(cols=c(cd41, cd42, cd41.sk, cd42.sk),
+               names_pattern = "cd4(1|2)(.*)",
+               names_to = c("time","cd4"),
+               values_to="measurement") %>%
+  mutate(cd4=paste(sep="","cd4",cd4)) %>% 
+  pivot_wider(names_from=cd4,values_from=measurement)
+
+head(btDatLong) # have a look at the data
+dim(btDatLong) # check dimensions
+```
+
+The code above requires a bit of unpacking:
+
+* The expression in brackets in the "names_pattern" argument are regular expression matching sequences of character: "(1|2)" matches 1 or 2 and "(.*)" matches anything.
+* The "mutate()" line is needed as the values store in the "cd4" column are "" and ".sk" -- as the pivot_wider() statement on the next line will use those as column names, we cannot have an empty column name -- "" would trigger an error message. So we just add the characters "cd4" in front of the stores values -- i.e. we then have "cd4" and "cd4.sk" rather than "" and ".sk".
+
+An alternative function that can be used is `reshape()`. To get more information on this function, type `?reshape` at the console.
+
+```{r}
+btDatLong<-reshape(btDat,
+                   direction="long",
+                   varying=list(c("cd41","cd42"),c("cd41.sk","cd42.sk")),
+                   ids="id",
+                   v.names=c("cd4","cd4.sk"))
+
+head(btDatLong) # have a look at the data
+dim(btDatLong) # check dimensions
+```
+
+
+3. Save the reformatted data into a file called `btTBregLong.tab` in such a way that
+    i. Columns are tab-separated.
+    ii. Column names are saved.
+    iii. No row number is saved in the resulting file.
+  
+```{r}
+dir.create("Session1_output",showWarnings=F)
+write.table(btDatLong,sep="\t",col.names=T,row.names=F,file="Session1_output/btTBregLong.tab")
+```
+
+4. Copy the code below to generate some wide-format data. We will assume this dataset contains observations of 2 biomarkers, `ferritin` and `rbp4` for 10 study participants at 2 different timepoints, `day1` and `day90`.
+
+```{r}
+set.seed(123)
+
+df<-data.frame(
+  id=paste(sep="","P",1:10),
+  ferritin_day1=rexp(10,rate=1/195),
+  rbp4_day1=rexp(10,rate=1/2.5)
+) %>%
+  mutate(
+    ferritin_day90=rnorm(10,mean=ferritin_day1+5,sd=4),
+    rbp4_day90=rbp4_day1+rexp(10,rate=1/0.25)
+  )
+```
+
+This is what this data table looks like:
+
+```{r, echo=FALSE}
+print(df)
+```
+
+Reformat this to long format, i.e. so that you have 4 columns: `id`, `time`, `ferritin` and `rbp4`.
+
+```{r}
+dfLong<-df %>%
+  pivot_longer(cols=c(ferritin_day1,rbp4_day1,ferritin_day90,rbp4_day90),
+               names_pattern="(.*)_(.*)",
+               names_to=c("biomarker","timepoint"),
+               values_to="value") %>%
+  pivot_wider(names_from=biomarker,values_from=value)
+
+print(dfLong)
+```
+
+
+
+5. Load the `btTBregHospitals.csv` data table. Join the data frames storing `btTBreg.csv` and `btTBregHospitals.csv`.
+
+```{r}
+btDatHosp<-read.csv("dataAndSupportDocs/btTBregHospitals.csv")
+
+head(btDatHosp) # have a look at the data
+dim(btDatHosp) # check dimensions of the data table
+
+btDatJoined<-btDat %>%
+  inner_join(btDatHosp,by=c("hosp"="HID"))
+
+head(btDatJoined) # have a look
+dim(btDatJoined) # check dimensions
+```
+
+6. Compute the average patient age and the proportion of male patients for each hospital.
+
+Useful functions for this are `aggregate()` and `group_by()`. You can however also do it manually.
+
+* Manually:
+
+```{r}
+# initialise new variables
+btDatHosp$avgAge<-NA
+btDatHosp$propMale<-NA
+
+# iterate over hospitals
+for(i in 1:nrow(btDatHosp)){
+  btDatHosp$avgAge[i]<-mean(btDatJoined$age[btDatJoined$ShortName==btDatHosp$ShortName[i]],na.rm=T)
+  btDatHosp$propMale[i]<-sum(btDatJoined$sex==1 & 
+                          btDatJoined$ShortName==btDatHosp$ShortName[i]) / 
+                      sum(btDatJoined$ShortName==btDatHosp$ShortName[i])
+}
+
+print(btDatHosp)
+```
+
+* Using `aggregate()`
+
+```{r}
+btDat$hosp<-factor(btDat$hosp)
+btDatHosp$avgAge<-aggregate(btDatJoined$age,FUN=mean,by=list(btDat$hosp))$x
+btDatHosp$propMale<-aggregate(ifelse(btDatJoined$sex==1,1,0),FUN=mean,by=list(btDat$hosp))$x
+
+print(btDatHosp)
+```
+
+* Using `group_by()`
+
+```{r}
+tmp<-btDat %>%
+  group_by(hosp) %>%
+  summarise(avgAge=mean(age,na.rm=T))
+btDatHosp$avgAge<-tmp$avgAge
+
+tmp<-btDat %>%
+  group_by(hosp) %>%
+  summarise(propMale=mean(ifelse(sex==1,1,0),na.rm=T))
+btDatHosp$propMale<-tmp$propMale
+
+print(btDatHosp)
+```
+
+7. Write an R function that computes the following summary statistics, then, using your custom function, compute these for the `bmi`, `cd41`, `cd42` columns:
+    i. mean
+    ii. median
+    iii. interquartile range
+    iv. minimum
+    v. maximum
+    vi. number of missing values
+    
+```{r}
+summaryFun<-function(x){
+  return(c(
+    mean(x,na.rm=T),
+    median(x),
+    paste(sep="","(",paste(collapse=",",quantile(x,probs=c(0.25,0.75))),")"),
+    min(x,na.rm=T),
+    max(x,na.rm=T),
+    sum(is.na(x))
+  ))
+}
+
+res<-apply(btDat[,c("bmi","cd41","cd42")],MARGIN=2,FUN=summaryFun)
+rownames(res)<-c("mean","median","IQR","min","max","num_MV")
+print(res)
+```
+
+8. Do the same now, but only for female patients. Repeat for only male patients.
+
+```{r}
+resF<-apply(btDat[btDat$sex==2,c("bmi","cd41","cd42")],MARGIN=2,FUN=summaryFun)
+rownames(resF)<-c("mean","median","IQR","min","max","num_MV")
+print(resF)
+
+resM<-apply(btDat[btDat$sex==1,c("bmi","cd41","cd42")],MARGIN=2,FUN=summaryFun)
+rownames(resM)<-c("mean","median","IQR","min","max","num_MV")
+print(resM)
+```
